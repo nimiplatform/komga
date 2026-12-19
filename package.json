@@ -1,56 +1,58 @@
 {
   "name": "komga",
   "version": "1.30.3",
-  "license": "MIT",
   "private": true,
   "type": "module",
-  "description": "Local-first Comic & Manga Library and Interactive Reader adapted from Komga, featuring Bookshelves (All Series, Continue Reading, Collections, Read Lists), Metadata Editor, Single/Double-Page Spread/Vertical Webtoon Reader with RTL/LTR support, local CBZ/ZIP & multi-image import, on-demand Nimi AI Comic & Manga Curator, and cross-app library integration.",
+  "license": "MIT",
+  "description": "Komga — Local-first Comic, Manga & eBook media server with the real embedded upstream Kotlin/Spring Boot + SQLite + Lucene + Vue WebUI engine, OPDS & reader support, cross-app library integration, and an on-demand Nimi Reading Companion.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nimiplatform/komga.git"
+  },
   "author": "Gauthier Roebroeck and Komga contributors; Nimi adaptation contributors",
   "homepage": "https://github.com/nimiplatform/komga",
+  "bugs": {
+    "url": "https://github.com/nimiplatform/komga/issues"
+  },
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=24.24.0 <25.0.0",
-    "pnpm": ">=10.34.9"
+    "node": ">=24.24.0 <25.0.0"
   },
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "nimi-app dev --shell electron",
     "dev:shell": "nimi-app dev",
+    "dev:electron": "nimi-app dev --shell electron",
     "dev:renderer": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4479 --strictPort",
-    "dev:web-renderer": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4479 --strictPort",
-    "dev:web": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4479 --strictPort",
-    "build": "vite build",
-    "build:web": "vite build --mode web --outDir dist-web",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:app": "vitest run",
+    "build:backend": "node scripts/build-komga-backend.mjs",
+    "build": "node ./node_modules/vite/bin/vite.js build",
+    "build:electron": "node ./node_modules/typescript/bin/tsc -p tsconfig.electron.json && node scripts/nimi-bundle-electron-preload.mjs && node scripts/build-komga-backend.mjs",
+    "build:electron:production": "node scripts/nimi-clean-electron-production.mjs && corepack pnpm run build && corepack pnpm run build:electron && node scripts/nimi-package-electron-production.mjs",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit && node ./node_modules/typescript/bin/tsc -p tsconfig.electron.json --noEmit",
+    "test": "vitest run --config vitest.config.mts",
+    "test:app": "vitest run --config vitest.config.mts",
     "sync": "nimi-app sync",
     "check": "nimi-app check",
-    "pack": "nimi-app pack"
+    "pack": "nimi-app pack",
+    "postinstall": "install-electron --no"
   },
   "dependencies": {
     "@nimiplatform/app-shell": "^0.26.0",
-    "@nimiplatform/sdk": "^0.26.0",
-    "fflate": "^0.8.2",
-    "lucide-react": "^1.89.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "@nimiplatform/kit": "^0.26.0",
+    "@nimiplatform/sdk": "^0.26.0"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.0",
     "@nimiplatform/app-tools": "^0.17.0",
-    "@nimiplatform/nimi-coding": "^0.7.1",
-    "@tailwindcss/vite": "^4.3.5",
-    "@testing-library/dom": "^10.4.2",
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^16.3.3",
-    "@types/node": "^24.19.5",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "jsdom": "^31.1.0",
-    "tailwindcss": "^4.3.5",
-    "typescript": "6.0.3",
-    "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "@nimiplatform/nimi-coding": "0.7.1",
+    "@types/node": "^24.19.2",
+    "electron": "45.7.0",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^17.4.4",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.9.2",
+    "vite": "8.3.8",
+    "vitest": "5.0.5",
+    "yaml": "^2.9.1"
   }
 }

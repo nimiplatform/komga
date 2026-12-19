@@ -1,13 +1,78 @@
+### Gradle
+.gradle/
+.gradle
+!gradle/wrapper/gradle-wrapper.jar
+
+### Kotlin
+.kotlin
+
+### NodeJS
 node_modules/
-.vite/
+node_modules
+komga-webui/node_modules/
+komga-webui/dist/
+next-ui/node_modules/
+next-ui/dist/
+
+### Logs
+*.log
+*.log.*.gz
+
+### Temporary files
+*.tmp
+*.bak
+
+### SQLite databases
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+
+### STS
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+
+### IntelliJ IDEA
+.idea/*
+!/.idea/codeStyles/
+!/.idea/runConfigurations/
+*.iws
+*.iml
+*.ipr
+
+### IntelliJ Fleet
+.fleet/
+
+### NetBeans
+nbproject/private/
+build/
+komga/build/
+komga-tray/build/
+nbbuild/
 dist/
-dist-web/
 dist-electron/
 dist-electron-package/
-dist-mobile/
-*.nimiapp
+nbdist/
+.nb-gradle/
+
+### Komga
+/komga/src/main/resources/public/
+/config-dir/
+application-oauth2.yml
+/benchmark
+/release_notes
+
+### Nimi local & Vite cache
+.vite/
 .nimi/local/
-coverage/
-*.log
-.DS_Store
-Thumbs.db
+
+### Conveyor
+output/
+secret/
+
+### Kilo
+/.kilo/

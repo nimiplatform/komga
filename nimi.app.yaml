@@ -4,50 +4,54 @@ profile: standalone
 app_id: io.github.nimiplatform.komga
 public_slug: komga
 carriers:
-  - managed-web
-  - web
-routing_mode: spa
+  - native
 surface_tone: auto
 access_mode: guest-preview
 locales:
   en:
     display_name: Komga
-    summary: Local-first Comic & Manga Library and Interactive Reader with Bookshelves, Metadata Editor, Single/Spread/Webtoon Reader (RTL/LTR), client-side CBZ/ZIP & image import, and an on-demand AI Comic & Manga Curator.
+    summary: Local-first Comic, Manga & eBook media server running the real upstream Komga Kotlin/Spring Boot, SQLite, Lucene, and Vue WebUI engine with CBZ/CBR/PDF/EPUB reading, OPDS feeds, cross-app library integration, and an on-demand Nimi Reading Companion.
   zh:
-    display_name: Komga 漫画与图书阅读库
-    summary: 本地优先的漫画与日漫书库和交互式阅读器，支持书架浏览、元数据编辑、单页/双页跨页/条漫阅读（RTL/LTR）、本地 CBZ/ZIP 与多图导入，以及按需调用的 AI 漫画策展助手。
+    display_name: Komga 漫画与电子书服务器
+    summary: 本地优先的漫画、日漫与电子书桌面服务器，内置原版 Komga Kotlin/Spring Boot、SQLite、Lucene 与 Vue WebUI 引擎，支持 CBZ/CBR/PDF/EPUB 阅读、OPDS 订阅、跨应用书库集成及按需调用的 Nimi AI 阅读伴侣。
 app_access:
   - runtime.consume
   - integration.provide
 ai_slots:
-  - slot_id: comic_curator
+  - slot_id: companion
     capability_contract: text.generate
-    label: AI Comic & Manga Curator
-    description: Catalogs spoiler-free series and issue metadata from rough notes or volume blurbs, and curates custom themed Read Lists and reading orders based on your library shelves and progress.
+    label: Reading Companion
+    description: Generates spoiler-free series and volume recaps strictly up to your current read-progress page, reading-order guides, and metadata or tag suggestions grounded in your live local Komga SQLite library.
     required: true
-remote_access:
-  mode: direct
 storage_policy:
-  kind: nimi-mediated-default
-build:
-  output_dir: dist/renderer
-  build_command: pnpm run build
-  test_command: pnpm run test:app
-  targets:
-    desktop-universal:
-      payload_path: dist/renderer
-      runtime_entry: payload/index.html
-      build_command: pnpm run build
-    web:
-      payload_path: dist-web
-      runtime_entry: payload/index.html
-      build_command: pnpm run build:web
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: Electron userData within the Nimi host profile (komga-data/database.sqlite, tasks.sqlite, sessions.sqlite)
+      purpose: Local Komga SQLite databases storing libraries, indexed series, books, extracted page metadata, thumbnails, reading progress, collections, read lists, background tasks, and local server accounts/sessions (not isolated per Nimi account)
+      expected_size_band: A few MB to hundreds of MB depending on library size and extracted cover thumbnails
+    - path_pattern: Electron userData within the Nimi host profile (komga-data/lucene/, fonts/, logs/)
+      purpose: Machine-local Apache Lucene full-text search index, user fonts, temporary SQLite JDBC extraction directory, and rotating Komga server logs
+      expected_size_band: Tens of MB to several hundred MB depending on indexed library size
+    - path_pattern: User-added local comic, manga, and eBook library folders
+      purpose: Local CBZ, CBR, PDF, and EPUB directories added by the user inside Komga libraries for scanning, metadata extraction, and page streaming
+      expected_size_band: Determined by the user's own local comic and eBook collection
 local_development:
   electron:
     renderer_origin: http://127.0.0.1:4479
-  web:
-    command: pnpm run dev:web-renderer
-    local_port: 4479
+    host_source_directory: src-electron
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build:electron:production
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/komga-nimi-shell-win32-x64
+      runtime_entry: payload/komga-nimi-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/komga-nimi-shell-darwin-arm64
+      runtime_entry: payload/komga-nimi-shell.app/Contents/MacOS/komga-nimi-shell
+      build_command: pnpm run build:electron:production
 safety_profile:
   intended_audience: general
   content_descriptors: []

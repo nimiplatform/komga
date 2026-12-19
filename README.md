@@ -1,29 +1,61 @@
-# Komga (Nimi Adaptation)
+[![Open Collective backers and sponsors](https://img.shields.io/opencollective/all/komga?label=OpenCollective%20Sponsors&color=success)](https://opencollective.com/komga) [![GitHub Sponsors](https://img.shields.io/github/sponsors/gotson?label=Github%20Sponsors&color=success)](https://github.com/sponsors/gotson)
+[![Discord](https://img.shields.io/discord/678794935368941569?label=Discord&color=blue)](https://discord.gg/TdRpkDu)
 
-Local-first Comic & Manga Library and Interactive Reader adapted from upstream [gotson/komga](https://github.com/gotson/komga) (MIT License, baseline v1.30.3 / commit `83356fe`).
+[![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/gotson/komga?color=blue&label=download&sort=semver)](https://github.com/gotson/komga/releases) [![GitHub all releases](https://img.shields.io/github/downloads/gotson/komga/total?color=blue&label=github%20downloads)](https://github.com/gotson/komga/releases)
+[![Docker Pulls](https://img.shields.io/docker/pulls/gotson/komga)](https://hub.docker.com/r/gotson/komga)
 
-## Highlights
+[![Translation status](https://hosted.weblate.org/widgets/komga/-/webui/svg-badge.svg)](https://hosted.weblate.org/engage/komga/)
 
-- **Library & Bookshelves**: All Series, Continue Reading, Collections, and Read Lists with instant search, genre/status/read-status filtering, and Series Detail metadata editor.
-- **Interactive Comic & Manga Reader**: Single Page, Double-Page Spread (RTL & LTR aware), and Vertical Webtoon Strip modes, zoom/fit controls, keyboard navigation, scrubber bar, and automatic `localStorage` reading progress persistence.
-- **Client-Side CBZ/ZIP & Image Importer**: Unpacks `.cbz` / `.zip` archives in-browser via `fflate` with natural page filename sorting and `ComicInfo.xml` metadata extraction.
-- **On-Demand Nimi AI Comic & Manga Curator** (`comic_curator` slot): Spoiler-free series cataloging from notes/blurbs and reading-order curation grounded in your library shelves.
-- **Cross-App Integration** (`io.github.nimiplatform.komga.library.v1`): Exposes `library.list_series` and `library.get_reading_progress` via Nimi Runtime `integration.provide`.
+# ![app icon](./.github/readme-images/app-icon.png) Komga
 
-## Development
+Komga is a media server for your comics, mangas, BDs, magazines and eBooks.
 
-```bash
-pnpm install
-pnpm run dev:web-renderer   # Vite dev server on http://127.0.0.1:4479
-pnpm run typecheck          # tsc --noEmit
-pnpm run test               # vitest run
-pnpm run build              # managed-web renderer build (dist/renderer)
-pnpm run build:web          # hosted web build (dist-web)
-pnpm exec nimi-app sync
-pnpm exec nimi-app check --json
-pnpm exec nimi-app pack --target desktop-universal --json
-```
+#### Chat on [Discord](https://discord.gg/TdRpkDu)
 
-## Attribution & License
+## Features
 
-Preserves the upstream MIT License (`LICENSE`, Copyright (c) 2019 Gauthier Roebroeck) and Komga icon artwork (`assets/icon.png`, `public/favicon.svg`).
+- Browse libraries, series and books via a responsive web UI that works on desktop, tablets and phones
+- Organize your library with collections and read lists
+- Edit metadata for your series and books
+- Import embedded metadata automatically
+- Webreader with multiple reading modes
+- Manage multiple users, with per-library access control, age restrictions, and labels restrictions
+- Offers a REST API, many community tools and scripts can interact with Komga
+- OPDS v1 and v2 support
+- Kobo Sync with your Kobo eReader
+- KOReader Sync
+- Download book files, whole series, or read lists
+- Duplicate files detection
+- Duplicate pages detection and removal
+- Import books from outside your libraries directly into your series folder
+- Import ComicRack `cbl` read lists
+
+## Installation
+
+Refer to the [website](https://komga.org/docs/category/installation) for instructions.
+
+## Documentation
+
+Head over to our [website](https://komga.org) for more information.
+
+## Develop in Komga
+
+Check the [development guidelines](./DEVELOPING.md).
+
+## Translation
+
+[![Translation status](https://hosted.weblate.org/widgets/komga/-/webui/horizontal-auto.svg)](https://hosted.weblate.org/engage/komga/)
+
+## Powered by
+
+[![Jetbrains_logo](./.github/readme-images/jetbrains.svg)](https://www.jetbrains.com/?from=Komga)
+
+Thanks to [JetBrains](https://www.jetbrains.com/?from=Komga) for providing the development environment that helps us develop Komga.
+
+[![Chromatic logo](https://user-images.githubusercontent.com/321738/84662277-e3db4f80-af1b-11ea-88f5-91d67a5e59f6.png)](https://www.chromatic.com)
+
+Thanks to [Chromatic](https://www.chromatic.com/) for providing the visual testing platform that helps us review UI changes and catch visual regressions.
+
+## Credits
+
+The Komga icon is based on an icon made by [Freepik](https://www.freepik.com/home) from www.flaticon.com

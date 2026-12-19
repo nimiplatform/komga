@@ -1,31 +1,35 @@
 # Komga
 
-Local-first comic, manga, graphic novel, and zine library and interactive reader in your browser—browse bookshelves, organize collections and read lists, edit series metadata, import local `.cbz` archives or image folders, and read offline with zero login wall.
+Local-first comic, manga, graphic novel, and eBook media server running the real upstream Komga Kotlin/Spring Boot engine, SQLite database, Apache Lucene search index, and Vue WebUI inside a native desktop window—with an on-demand Nimi Reading Companion and cross-app library integration.
 
 ## What you can do today
 
-- **Browse and Filter Your Bookshelves**: Open directly into four illustrated starter series (*Kurogane Express*, *Starlight Cartographer*, *Nocturne Alley Detective*, and *Kyoto Ramen Zine*) across **All Series**, **Continue Reading**, **Collections**, and **Read Lists**. Search across titles, creators, publishers, genres, and tags, and filter by Genre, Publication Status (`Ongoing`, `Completed`, `Hiatus`), or Read Status (`Unread`, `In Progress`, `Read`).
-- **Read Comics and Manga Your Way**: Launch the full-screen interactive **Komga Reader** directly from any series, issue, Continue Reading shelf, or Read List. Switch live between **Single Page**, **Double-Page Spread** (with authentic right-to-left manga and left-to-right comic pairing), and **Vertical Webtoon Strip** modes, toggle **RTL / LTR** reading direction, pick **Fit Height**, **Fit Width**, or **Original** zoom, scrub pages with the bottom bar, and navigate using keyboard shortcuts (`ArrowLeft`, `ArrowRight`, `Space`, `1`/`2`/`3`, `Escape`). Your page progress saves automatically as you read.
-- **Import Local `.cbz` / `.zip` Archives and Images**: Drag and drop or pick `.cbz` / `.zip` comic files (with automatic natural numeric page sorting and `ComicInfo.xml` metadata extraction when present) or select multiple page images to build issues locally in your browser.
-- **Edit Series Metadata and Curate Shelves**: Open any Series Detail page to inspect all volumes/issues, mark individual books read or unread, update Publisher, Writer, Artist, Status, Reading Direction, Genres, Tags, and Synopsis, and organize custom Collections and ordered Read Lists.
-- **Use Nimi AI on demand**:
-  - **AI Comic & Manga Curator**: Open the on-demand curator drawer to turn rough notes or a volume blurb into structured spoiler-free series catalog metadata (title, creators, genres, reading direction, tags, and synopsis) with 1-click addition to your library, or generate custom themed Read Lists and reading-order recommendations grounded in your current shelves and reading progress.
-- **Provide Cross-App Library Access (`io.github.nimiplatform.komga.library.v1`)**: When approved in Nimi Home Integrations, other local Nimi apps can list series (`library.list_series`) and query reading progress (`library.get_reading_progress`) from your active library.
+- **Run the Real Komga Server Locally**: Claim your local admin account on first launch, add one or more local folders containing `.cbz`, `.cbr`, `.pdf`, or `.epub` files, and let Komga scan, hash, extract `ComicInfo.xml` / EPUB metadata, generate cover thumbnails, and index everything in SQLite and Lucene.
+- **Browse, Organize, and Read**: Use the full upstream Komga Vue WebUI—including series & book views, Collections, ordered Read Lists, metadata editing, duplicate page detection, live SSE scan progress, the Webreader (single page, double-page spread, continuous vertical webtoon, RTL/LTR), and the Readium EPUB reader.
+- **Use the On-Demand Reading Companion (`Alt+K`)**: Open the floating **Reading Companion** drawer whenever you want Nimi AI assistance grounded directly in your live Komga SQLite library and reading progress:
+  - **Spoiler-Free Recap**: Summarizes your selected series strictly up to your current read-progress volume and page—withholding unread later volumes from the prompt context.
+  - **Reading-Order Guide**: Builds a practical volume, oneshot, and read-list order grounded in your scanned library shelves and current progress.
+  - **Metadata & Tag Helper**: Drafts clean genres, tags, reading direction, and a spoiler-free synopsis based on your existing series and volume metadata.
+- **Provide Cross-App Library Access (`io.github.nimiplatform.komga.library.v1`)**: When approved in Nimi Home Integrations, other local Nimi apps (such as eBook readers or manga editors) can query live series (`library.list_series`) and reading progress (`library.get_progress`) from your local Komga SQLite database.
 
 ## Setup and sign-in
 
-- No sign-in or Nimi PC connection is required to browse shelves, read starter issues, import `.cbz` or image comics, edit metadata, or manage collections and read lists.
-- Connecting to Nimi PC is requested only on demand when you invoke the **AI Comic & Manga Curator** (`comic_curator` text slot). Model selection is managed in Nimi Center, and cross-app integration permissions are managed in Nimi Home Integrations.
+- **Local Komga Server Setup**: On first launch, Komga prompts you to create a local administrator account (stored strictly inside your local `komga-data/database.sqlite`), then lets you add local comic/manga/eBook folders as libraries.
+- **Java 21 Runtime**: The embedded upstream Komga Boot JAR runs on a local Java 21 runtime (`JAVA_HOME`, standard JDK 21 installations, or `PATH`).
+- **Nimi PC Connection**: No Nimi sign-in is required to run Komga, scan libraries, edit metadata, or read books. Connecting to Nimi PC is requested only on demand when you invoke the **Reading Companion** (`companion` text slot) or approve cross-app integration calls. Model selection is managed in Nimi Center, and cross-app integration permissions are managed in Nimi Home Integrations.
 
 ## Data and storage
 
-- Your comic catalog metadata, custom series, collections, read lists, reader preferences, and per-issue reading progress are stored locally in your browser's `localStorage` so your shelves work offline and stay private.
-- Local `.cbz` / `.zip` archives and multi-image uploads are unpacked purely client-side inside your browser; images are never uploaded to a remote server. Very large imported binary comic archives are held in browser session memory when their decoded pages exceed `localStorage` quota, while your catalog entries and reading progress remain saved.
-- No publisher cloud backend, telemetry, third-party accounts, or external API keys are required.
-- When you use the AI Comic & Manga Curator drawer, only the blurb text or compact library shelf summary you submit is sent through your chosen Nimi Runtime text model.
+- Komga binds strictly to loopback (`127.0.0.1`) on an ephemeral port and stores all server state inside your Electron `userData/komga-data/` profile directory:
+  - `database.sqlite`, `tasks.sqlite`, and `sessions.sqlite` (libraries, series, books, thumbnails, reading progress, background tasks, and local server accounts/sessions)
+  - `lucene/` (full-text search index), `fonts/`, and `logs/komga.log`
+- This local Komga server storage is machine-local inside the Nimi host profile and is not isolated per Nimi account.
+- Your comic and eBook files remain in the local folders you add to Komga libraries; nothing is uploaded to a publisher cloud backend, and no telemetry or third-party accounts are used.
+- When you invoke the Reading Companion, only compact metadata and read-progress context up to your current page for the selected series (and your prompt) are sent to your selected Nimi Runtime text model.
 
 ## Limits and help
 
-- Client-side archive import supports `.cbz`, `.zip`, and common browser image formats (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`, `.svg`). Proprietary `.cbr` (RAR), encrypted PDF, DRM-protected eBooks, and multi-user OPDS/Kobo server sync are not bundled in this local-first browser app.
-- AI-generated synopses, metadata tags, and reading-order suggestions are assistive drafts—review details before adding them to your library.
-- Adapted from the MIT-licensed [Komga](https://github.com/gotson/komga) project by Gauthier Roebroeck and contributors. Report Nimi adaptation issues at [nimiplatform/komga](https://github.com/nimiplatform/komga/issues).
+- Komga requires a local Java 21 runtime on your machine to start the embedded Spring Boot server.
+- Because the server binds to `127.0.0.1` on an ephemeral local port, it is intended for local desktop use rather than remote LAN/WAN OPDS hosting.
+- AI-generated recaps, reading-order guides, and metadata/tag suggestions are assistive drafts—review details before updating your Komga library metadata.
+- Built on the MIT-licensed [Komga](https://github.com/gotson/komga) project by Gauthier Roebroeck and contributors. Report Nimi adaptation issues at [nimiplatform/komga](https://github.com/nimiplatform/komga/issues).
