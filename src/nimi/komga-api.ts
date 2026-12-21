@@ -84,6 +84,8 @@ export interface KomgaRuntimeInfoResponse {
   readonly dataDir?: string;
   readonly isClaimed?: boolean;
   readonly error?: string;
+  readonly errorCode?: string;
+  readonly fatal?: boolean;
 }
 
 export interface KomgaLibrarySnapshotResponse {

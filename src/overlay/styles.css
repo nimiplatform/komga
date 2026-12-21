@@ -61,6 +61,57 @@ body,
   }
 }
 
+.komga-boot-error-card {
+  width: min(520px, 90vw);
+  padding: 24px 26px;
+  border-radius: 12px;
+  background: #1a1c22;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #e5e7eb;
+}
+
+.komga-boot-error-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #f9fafb;
+}
+
+.komga-boot-error-message {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #d1d5db;
+}
+
+.komga-boot-error-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d1d5db;
+}
+
+.komga-boot-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.komga-boot-error-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .komga-ai-trigger {
   position: fixed;
   right: 18px;

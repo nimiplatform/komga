@@ -11,77 +11,193 @@ const webuiDistIndex = path.join(webuiDir, 'dist', 'index.html');
 const outputJarPath = path.join(appRoot, 'dist-electron', 'bin', 'komga.jar');
 const forceRebuild = process.argv.includes('--force');
 
-function javaExeName() {
-  return process.platform === 'win32' ? 'java.exe' : 'java';
+export const KOMGA_MIN_JAVA_MAJOR = 21;
+
+function javaExeName(platform = process.platform) {
+  return platform === 'win32' ? 'java.exe' : 'java';
 }
 
-function findJdkHomeCandidates() {
-  const candidates = [];
-  if (process.env.JAVA_HOME?.trim()) {
-    candidates.push(process.env.JAVA_HOME.trim());
+function javacExeName(platform = process.platform) {
+  return platform === 'win32' ? 'javac.exe' : 'javac';
+}
+
+export function parseJavaMajorVersion(versionOutput) {
+  const quoted = versionOutput.match(/version\s+"([^"]+)"/iu)?.[1]?.trim();
+  if (quoted) {
+    const legacyMatch = quoted.match(/^1\.(\d+)/u);
+    if (legacyMatch?.[1]) {
+      const major = Number.parseInt(legacyMatch[1], 10);
+      return Number.isSafeInteger(major) ? major : null;
+    }
+    const modernMatch = quoted.match(/^(\d+)/u);
+    if (modernMatch?.[1]) {
+      const major = Number.parseInt(modernMatch[1], 10);
+      return Number.isSafeInteger(major) ? major : null;
+    }
   }
-  if (process.platform === 'win32') {
-    candidates.push('D:\\tools\\jdk-21.0.12.1+1');
+  const unquoted = versionOutput.match(/\b(?:openjdk|java)\s+(?:1\.)?(\d+)(?:\.\d+)?/iu)?.[1];
+  if (unquoted) {
+    const major = Number.parseInt(unquoted, 10);
+    return Number.isSafeInteger(major) ? major : null;
+  }
+  return null;
+}
+
+export function probeJavaMajorVersion(javaBin) {
+  const result = spawnSync(javaBin, ['-version'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 5000,
+  });
+  if (result.error || result.status !== 0) {
+    return null;
+  }
+  return parseJavaMajorVersion(`${result.stderr || ''}\n${result.stdout || ''}`);
+}
+
+export function collectStandardJdkCandidates(options = {}) {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const existsCheck = options.existsSyncImpl ?? existsSync;
+  const readdirCheck = options.readdirSyncImpl ?? readdirSync;
+  const pathApi = platform === 'win32' ? path.win32 : path.posix;
+  const exe = javaExeName(platform);
+
+  const candidates = [];
+  const seen = new Set();
+  const addJavaBin = (rawJavaBin) => {
+    const trimmed = rawJavaBin?.trim();
+    if (!trimmed) return;
+    const key = platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push(trimmed);
+  };
+
+  addJavaBin(options.explicitPath);
+  addJavaBin(env.KOMGA_JAVA_BIN);
+
+  if (env.JAVA_HOME?.trim()) {
+    addJavaBin(pathApi.join(env.JAVA_HOME.trim(), 'bin', exe));
+  }
+
+  const pathEnv = env.PATH || env.Path || '';
+  const pathDelimiter = platform === 'win32' ? ';' : ':';
+  for (const dir of pathEnv.split(pathDelimiter)) {
+    const trimmed = dir.trim();
+    if (!trimmed) continue;
+    addJavaBin(pathApi.join(trimmed, exe));
+  }
+
+  if (platform === 'win32') {
+    const programFiles = env.ProgramFiles?.trim() || 'C:\\Program Files';
     const roots = [
-      'D:\\tools',
-      'C:\\Program Files\\Eclipse Adoptium',
-      'C:\\Program Files\\Java',
-      'C:\\Program Files\\Microsoft',
-      path.join(os.homedir(), '.jdks'),
+      pathApi.join(programFiles, 'Eclipse Adoptium'),
+      pathApi.join(programFiles, 'Java'),
+      pathApi.join(programFiles, 'Microsoft'),
+      pathApi.join(programFiles, 'Amazon Corretto'),
+      pathApi.join(programFiles, 'Zulu'),
+      pathApi.join(programFiles, 'BellSoft'),
     ];
     for (const root of roots) {
-      if (!existsSync(root)) continue;
+      if (!existsCheck(root)) continue;
       try {
-        const dirs = readdirSync(root, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory() && /jdk[-_ ]?21|temurin[-_ ]?21|corretto[-_ ]?21/iu.test(entry.name))
-          .map((entry) => path.join(root, entry.name))
+        const dirs = readdirCheck(root, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => pathApi.join(root, entry.name))
           .sort((a, b) => b.localeCompare(a));
-        candidates.push(...dirs);
+        for (const dir of dirs) {
+          addJavaBin(pathApi.join(dir, 'bin', exe));
+        }
       } catch {
-        // Ignore unreadable system directories.
+        // Ignore unreadable standard system Java directories.
       }
     }
-  } else if (process.platform === 'darwin') {
+  } else if (platform === 'darwin') {
     const jvmRoot = '/Library/Java/JavaVirtualMachines';
-    if (existsSync(jvmRoot)) {
+    if (existsCheck(jvmRoot)) {
       try {
-        const dirs = readdirSync(jvmRoot, { withFileTypes: true })
+        const dirs = readdirCheck(jvmRoot, { withFileTypes: true })
           .filter((entry) => entry.isDirectory())
-          .map((entry) => path.join(jvmRoot, entry.name, 'Contents', 'Home'))
+          .map((entry) => pathApi.join(jvmRoot, entry.name, 'Contents', 'Home', 'bin', exe))
           .sort((a, b) => b.localeCompare(a));
-        candidates.push(...dirs);
+        for (const candidate of dirs) {
+          addJavaBin(candidate);
+        }
       } catch {
         // Ignore unreadable JVM root.
       }
     }
+    for (const candidate of [
+      '/opt/homebrew/opt/openjdk@21/bin/java',
+      '/opt/homebrew/opt/openjdk/bin/java',
+      '/usr/local/opt/openjdk@21/bin/java',
+      '/usr/local/opt/openjdk/bin/java',
+    ]) {
+      addJavaBin(candidate);
+    }
   } else {
-    candidates.push('/usr/lib/jvm/java-21-openjdk-amd64', '/usr/lib/jvm/java-21-openjdk', '/usr/lib/jvm/temurin-21-jdk');
+    for (const jvmRoot of ['/usr/lib/jvm', '/usr/lib64/jvm']) {
+      if (!existsCheck(jvmRoot)) continue;
+      try {
+        const dirs = readdirCheck(jvmRoot, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => pathApi.join(jvmRoot, entry.name, 'bin', exe))
+          .sort((a, b) => b.localeCompare(a));
+        for (const candidate of dirs) {
+          addJavaBin(candidate);
+        }
+      } catch {
+        // Ignore unreadable JVM root.
+      }
+    }
+    for (const candidate of [
+      '/usr/lib/jvm/java-21-openjdk-amd64/bin/java',
+      '/usr/lib/jvm/java-21-openjdk/bin/java',
+      '/usr/lib/jvm/temurin-21-jdk/bin/java',
+    ]) {
+      addJavaBin(candidate);
+    }
   }
+
   return candidates;
 }
 
-function resolveJdk21() {
-  const exe = javaExeName();
-  for (const home of findJdkHomeCandidates()) {
-    const javaBin = path.join(home, 'bin', exe);
-    if (existsSync(javaBin)) {
-      return { javaHome: home, javaBin };
+export function resolveJdk21(options = {}) {
+  const platform = options.platform ?? process.platform;
+  const pathApi = platform === 'win32' ? path.win32 : path.posix;
+  const existsCheck = options.existsSyncImpl ?? existsSync;
+  const probeVersion = options.probeVersionImpl ?? probeJavaMajorVersion;
+  const javacName = javacExeName(platform);
+
+  const candidates = collectStandardJdkCandidates(options);
+  let fallbackJava21 = null;
+  let incompatible = null;
+
+  for (const javaBin of candidates) {
+    if (!existsCheck(javaBin)) continue;
+    const major = probeVersion(javaBin);
+    if (major !== null && major >= KOMGA_MIN_JAVA_MAJOR) {
+      const binDir = pathApi.dirname(javaBin);
+      const javaHome = pathApi.dirname(binDir);
+      if (existsCheck(pathApi.join(binDir, javacName))) {
+        return { javaHome, javaBin, majorVersion: major };
+      }
+      if (!fallbackJava21) {
+        fallbackJava21 = { javaHome, javaBin, majorVersion: major };
+      }
+    } else if (major !== null && !incompatible) {
+      incompatible = { javaBin, major };
     }
   }
 
-  const pathEnv = process.env.PATH || process.env.Path || '';
-  for (const dir of pathEnv.split(path.delimiter)) {
-    const trimmed = dir.trim();
-    if (!trimmed) continue;
-    const candidate = path.join(trimmed, exe);
-    if (existsSync(candidate)) {
-      const parentDir = path.dirname(trimmed);
-      return { javaHome: parentDir, javaBin: candidate };
-    }
+  if (fallbackJava21) {
+    return fallbackJava21;
   }
 
+  const foundNote = incompatible ? ` (found Java ${incompatible.major})` : '';
   throw new Error(
-    'Unable to locate Java 21 (JDK 21). Set JAVA_HOME or install JDK 21 (e.g. D:\\tools\\jdk-21.0.12.1+1) to build Komga.',
+    `Unable to locate Java 21 or newer (JDK 21)${foundNote}. Install Eclipse Temurin / OpenJDK 21 JDK from https://adoptium.net/, set JAVA_HOME or add JDK 21 to PATH (or set KOMGA_JAVA_BIN), and re-run the build.`,
   );
 }
 
@@ -179,40 +295,6 @@ function findBuiltBootJar(version) {
   }
   return null;
 }
-
-const { javaHome, javaBin } = resolveJdk21();
-const komgaVersion = await resolveKomgaVersion();
-process.stdout.write(`[komga-build] Using JDK: ${javaHome} (${javaBin}) for Komga ${komgaVersion}\n`);
-
-buildWebuiIfNeeded();
-
-const existingBootJar = findBuiltBootJar(komgaVersion);
-if (!forceRebuild && existingBootJar && existsSync(outputJarPath) && statSync(outputJarPath).size > 10 * 1024 * 1024) {
-  const builtMtime = statSync(existingBootJar).mtimeMs;
-  const stagedMtime = statSync(outputJarPath).mtimeMs;
-  if (stagedMtime >= builtMtime) {
-    process.stdout.write(`[komga-build] Reusing staged Komga Boot JAR: ${outputJarPath}\n`);
-    process.exit(0);
-  }
-}
-
-const gradlew = process.platform === 'win32'
-  ? path.join(appRoot, 'gradlew.bat')
-  : path.join(appRoot, 'gradlew');
-
-const currentGradleOpts = process.env.GRADLE_OPTS || '';
-const gradleOpts = currentGradleOpts.includes('useSystemProxies')
-  ? currentGradleOpts
-  : `${currentGradleOpts} -Djava.net.useSystemProxies=true`.trim();
-
-const gradleEnv = {
-  ...process.env,
-  JAVA_HOME: javaHome,
-  PATH: `${path.join(javaHome, 'bin')}${path.delimiter}${process.env.PATH || process.env.Path || ''}`,
-  GRADLE_OPTS: gradleOpts,
-  HOME: process.env.HOME || os.homedir(),
-  USERPROFILE: process.env.USERPROFILE || os.homedir(),
-};
 
 function detectWindowsSystemProxy() {
   if (process.platform !== 'win32') return null;
@@ -312,45 +394,97 @@ allprojects {
   return initScriptPath;
 }
 
-const mirrorInitScript = await prepareGradleMirrorInitScriptIfNeeded();
-const proxy = detectWindowsSystemProxy();
-const proxyArgs = proxy
-  ? [
-    `-Dhttp.proxyHost=${proxy.host}`,
-    `-Dhttp.proxyPort=${proxy.port}`,
-    `-Dhttps.proxyHost=${proxy.host}`,
-    `-Dhttps.proxyPort=${proxy.port}`,
-  ]
-  : [];
+async function main() {
+  const komgaVersion = await resolveKomgaVersion();
+  const existingBootJar = findBuiltBootJar(komgaVersion);
+  if (!forceRebuild && existingBootJar && statSync(existingBootJar).size > 10 * 1024 * 1024) {
+    if (existsSync(outputJarPath) && statSync(outputJarPath).size > 10 * 1024 * 1024) {
+      const builtMtime = statSync(existingBootJar).mtimeMs;
+      const stagedMtime = statSync(outputJarPath).mtimeMs;
+      if (stagedMtime >= builtMtime) {
+        process.stdout.write(`[komga-build] Reusing staged Komga Boot JAR: ${outputJarPath}\n`);
+        return;
+      }
+    }
+    if (existsSync(webuiDistIndex)) {
+      await mkdir(path.dirname(outputJarPath), { recursive: true });
+      await copyFile(existingBootJar, outputJarPath);
+      const jarSizeMb = (statSync(outputJarPath).size / (1024 * 1024)).toFixed(1);
+      process.stdout.write(`[komga-build] Reusing prebuilt Komga Boot JAR (${jarSizeMb} MB): ${outputJarPath}\n`);
+      return;
+    }
+  }
 
-const gradleArgs = [
-  ...(mirrorInitScript ? ['--init-script', mirrorInitScript] : []),
-  ...proxyArgs,
-  ':komga:webuiCopyIndex',
-  ':komga:bootJar',
-  '-x',
-  'test',
-  '--no-daemon',
-  '-Djava.net.useSystemProxies=true',
-];
+  const { javaHome, javaBin } = resolveJdk21();
+  process.stdout.write(`[komga-build] Using JDK: ${javaHome} (${javaBin}) for Komga ${komgaVersion}\n`);
 
-process.stdout.write('[komga-build] Running Gradle :komga:webuiCopyIndex :komga:bootJar -x test...\n');
-runCommand(
-  gradlew,
-  gradleArgs,
-  {
-    cwd: appRoot,
-    env: gradleEnv,
-    shell: process.platform === 'win32',
-  },
-);
+  buildWebuiIfNeeded();
 
-const builtJar = findBuiltBootJar(komgaVersion);
-if (!builtJar) {
-  throw new Error(`Expected Komga Spring Boot JAR in komga/build/libs/komga-${komgaVersion}.jar`);
+  const gradlew = process.platform === 'win32'
+    ? path.join(appRoot, 'gradlew.bat')
+    : path.join(appRoot, 'gradlew');
+
+  const currentGradleOpts = process.env.GRADLE_OPTS || '';
+  const gradleOpts = currentGradleOpts.includes('useSystemProxies')
+    ? currentGradleOpts
+    : `${currentGradleOpts} -Djava.net.useSystemProxies=true`.trim();
+
+  const gradleEnv = {
+    ...process.env,
+    JAVA_HOME: javaHome,
+    PATH: `${path.join(javaHome, 'bin')}${path.delimiter}${process.env.PATH || process.env.Path || ''}`,
+    GRADLE_OPTS: gradleOpts,
+    HOME: process.env.HOME || os.homedir(),
+    USERPROFILE: process.env.USERPROFILE || os.homedir(),
+  };
+
+  const mirrorInitScript = await prepareGradleMirrorInitScriptIfNeeded();
+  const proxy = detectWindowsSystemProxy();
+  const proxyArgs = proxy
+    ? [
+      `-Dhttp.proxyHost=${proxy.host}`,
+      `-Dhttp.proxyPort=${proxy.port}`,
+      `-Dhttps.proxyHost=${proxy.host}`,
+      `-Dhttps.proxyPort=${proxy.port}`,
+    ]
+    : [];
+
+  const gradleArgs = [
+    ...(mirrorInitScript ? ['--init-script', mirrorInitScript] : []),
+    ...proxyArgs,
+    ':komga:webuiCopyIndex',
+    ':komga:bootJar',
+    '-x',
+    'test',
+    '--no-daemon',
+    '-Djava.net.useSystemProxies=true',
+  ];
+
+  process.stdout.write('[komga-build] Running Gradle :komga:webuiCopyIndex :komga:bootJar -x test...\n');
+  runCommand(
+    gradlew,
+    gradleArgs,
+    {
+      cwd: appRoot,
+      env: gradleEnv,
+      shell: process.platform === 'win32',
+    },
+  );
+
+  const builtJar = findBuiltBootJar(komgaVersion);
+  if (!builtJar) {
+    throw new Error(`Expected Komga Spring Boot JAR in komga/build/libs/komga-${komgaVersion}.jar`);
+  }
+
+  await mkdir(path.dirname(outputJarPath), { recursive: true });
+  await copyFile(builtJar, outputJarPath);
+  const jarSizeMb = (statSync(outputJarPath).size / (1024 * 1024)).toFixed(1);
+  process.stdout.write(`[komga-build] Staged Komga Boot JAR (${jarSizeMb} MB): ${outputJarPath}\n`);
 }
 
-await mkdir(path.dirname(outputJarPath), { recursive: true });
-await copyFile(builtJar, outputJarPath);
-const jarSizeMb = (statSync(outputJarPath).size / (1024 * 1024)).toFixed(1);
-process.stdout.write(`[komga-build] Staged Komga Boot JAR (${jarSizeMb} MB): ${outputJarPath}\n`);
+const isMainModule = Boolean(
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url),
+);
+if (isMainModule) {
+  await main();
+}

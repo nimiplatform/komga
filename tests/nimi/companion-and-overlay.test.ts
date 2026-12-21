@@ -243,4 +243,50 @@ describe('Komga Reading Companion & floating overlay', () => {
 
     controller.destroy();
   });
+
+  it('displays clear actionable Java 21 setup guidance and stops polling when Java 21 is missing', async () => {
+    const mount = document.createElement('div');
+    mount.id = 'app';
+    document.body.append(mount);
+
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({
+        ok: false,
+        errorCode: 'JAVA_21_REQUIRED',
+        fatal: true,
+        error: 'Java 21 or newer is required to run Komga, but no compatible Java runtime was found. Install Eclipse Temurin / OpenJDK 21 (JRE or JDK) from https://adoptium.net/, ensure Java 21 is available in JAVA_HOME or PATH (or set KOMGA_JAVA_BIN), and reopen Komga.',
+      }),
+      { status: 503, headers: { 'content-type': 'application/json' } },
+    )) as unknown as typeof fetch;
+
+    const controller = mountKomgaOverlayApp(mount, {
+      skipIframeBoot: false,
+      fetchImpl: fetchMock,
+    });
+
+    await vi.waitFor(() => {
+      const errorCard = mount.querySelector('[data-testid="komga-boot-error"]');
+      expect(errorCard).not.toBeNull();
+    });
+
+    const errorCard = mount.querySelector('[data-testid="komga-boot-error"]');
+    expect(errorCard?.textContent).toContain('Java 21 Runtime Required');
+    expect(errorCard?.textContent).toContain('JAVA_HOME');
+    expect(errorCard?.textContent).toContain('reopen Komga');
+    expect(errorCard?.textContent).not.toMatch(/D:\\tools|jdk-21\.0\.12\.1\+1/iu);
+
+    const downloadLink = errorCard?.querySelector<HTMLAnchorElement>('a[href^="https://adoptium.net/"]');
+    expect(downloadLink).not.toBeNull();
+    expect(downloadLink?.target).toBe('_blank');
+
+    // Spinner is removed and floating Reading Companion trigger is hidden during fatal startup error.
+    expect(mount.querySelector('.komga-boot-spinner')).toBeNull();
+    expect(mount.querySelector('[data-testid="nimi-komga-companion-btn"]')?.classList.contains('is-hidden')).toBe(true);
+
+    // Polling stopped immediately after fatal JAVA_21_REQUIRED response (no endless loop / hang).
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    controller.destroy();
+  });
 });

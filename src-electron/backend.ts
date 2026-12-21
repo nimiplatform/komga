@@ -41,8 +41,39 @@ export interface KomgaReadyInfo {
   readonly pid: number;
 }
 
-function javaExecutableName(): string {
-  return process.platform === 'win32' ? 'java.exe' : 'java';
+export const KOMGA_MIN_JAVA_MAJOR = 21;
+
+export class KomgaJavaRuntimeError extends Error {
+  readonly code = 'JAVA_21_REQUIRED' as const;
+  readonly detectedMajorVersion: number | null;
+  readonly detectedPath: string | null;
+
+  constructor(
+    message: string,
+    options: {
+      readonly detectedMajorVersion?: number | null;
+      readonly detectedPath?: string | null;
+    } = {},
+  ) {
+    super(message);
+    this.name = 'KomgaJavaRuntimeError';
+    this.detectedMajorVersion = options.detectedMajorVersion ?? null;
+    this.detectedPath = options.detectedPath ?? null;
+  }
+}
+
+export interface ResolveJavaBinaryOptions {
+  readonly packaged?: boolean;
+  readonly explicitPath?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly existsSyncImpl?: typeof existsSync;
+  readonly readdirSyncImpl?: typeof readdirSync;
+  readonly probeVersionImpl?: (javaPath: string) => number | null;
+}
+
+function javaExecutableName(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? 'java.exe' : 'java';
 }
 
 function getElectronResourcesPath(): string | null {
@@ -50,123 +81,186 @@ function getElectronResourcesPath(): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-function findInPathEnv(exeName: string): string | null {
-  const pathEnv = process.env.PATH || process.env.Path || '';
-  for (const dir of pathEnv.split(path.delimiter)) {
-    const trimmed = dir.trim();
-    if (!trimmed) continue;
-    const candidate = path.join(trimmed, exeName);
-    if (existsSync(candidate)) {
-      return candidate;
+export function parseJavaMajorVersion(versionOutput: string): number | null {
+  const quoted = versionOutput.match(/version\s+"([^"]+)"/iu)?.[1]?.trim();
+  if (quoted) {
+    const legacyMatch = quoted.match(/^1\.(\d+)/u);
+    if (legacyMatch?.[1]) {
+      const major = Number.parseInt(legacyMatch[1], 10);
+      return Number.isSafeInteger(major) ? major : null;
     }
+    const modernMatch = quoted.match(/^(\d+)/u);
+    if (modernMatch?.[1]) {
+      const major = Number.parseInt(modernMatch[1], 10);
+      return Number.isSafeInteger(major) ? major : null;
+    }
+  }
+  const unquoted = versionOutput.match(/\b(?:openjdk|java)\s+(?:1\.)?(\d+)(?:\.\d+)?/iu)?.[1];
+  if (unquoted) {
+    const major = Number.parseInt(unquoted, 10);
+    return Number.isSafeInteger(major) ? major : null;
   }
   return null;
 }
 
-export function resolveJavaBinaryPath(options: {
-  readonly packaged?: boolean;
+export function probeJavaMajorVersion(javaPath: string): number | null {
+  const result = spawnSync(javaPath, ['-version'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 5000,
+  });
+  if (result.error || result.status !== 0) {
+    return null;
+  }
+  return parseJavaMajorVersion(`${result.stderr || ''}\n${result.stdout || ''}`);
+}
+
+export function collectStandardJavaCandidates(options: {
   readonly explicitPath?: string;
-} = {}): string {
-  const exeName = javaExecutableName();
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly existsSyncImpl?: typeof existsSync;
+  readonly readdirSyncImpl?: typeof readdirSync;
+} = {}): string[] {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const existsCheck = options.existsSyncImpl ?? existsSync;
+  const readdirCheck = options.readdirSyncImpl ?? readdirSync;
+  const pathApi = platform === 'win32' ? path.win32 : path.posix;
+  const exeName = javaExecutableName(platform);
 
-  if (options.explicitPath?.trim() && existsSync(options.explicitPath.trim())) {
-    return options.explicitPath.trim();
-  }
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const addCandidate = (rawPath: string | undefined): void => {
+    const trimmed = rawPath?.trim();
+    if (!trimmed) return;
+    const key = platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push(trimmed);
+  };
 
-  const envExplicit = process.env.KOMGA_JAVA_BIN?.trim();
-  if (envExplicit && existsSync(envExplicit)) {
-    return envExplicit;
-  }
+  addCandidate(options.explicitPath);
+  addCandidate(env.KOMGA_JAVA_BIN);
 
-  const resourcesPath = getElectronResourcesPath();
-  if (options.packaged && resourcesPath) {
-    const bundledJre = path.join(resourcesPath, 'komga-runtime', 'jre', 'bin', exeName);
-    if (existsSync(bundledJre)) {
-      return bundledJre;
-    }
-  }
-
-  const envJavaHome = process.env.JAVA_HOME?.trim();
+  const envJavaHome = env.JAVA_HOME?.trim();
   if (envJavaHome) {
-    const fromJavaHome = path.join(envJavaHome, 'bin', exeName);
-    if (existsSync(fromJavaHome)) {
-      return fromJavaHome;
-    }
+    addCandidate(pathApi.join(envJavaHome, 'bin', exeName));
   }
 
-  if (process.platform === 'win32') {
-    const verifiedHostJdk = 'D:\\tools\\jdk-21.0.12.1+1\\bin\\java.exe';
-    if (existsSync(verifiedHostJdk)) {
-      return verifiedHostJdk;
-    }
+  const pathEnv = env.PATH || env.Path || '';
+  const pathDelimiter = platform === 'win32' ? ';' : ':';
+  for (const dir of pathEnv.split(pathDelimiter)) {
+    const trimmed = dir.trim();
+    if (!trimmed) continue;
+    addCandidate(pathApi.join(trimmed, exeName));
+  }
 
-    const searchRoots = [
-      'D:\\tools',
-      'C:\\Program Files\\Eclipse Adoptium',
-      'C:\\Program Files\\Java',
-      'C:\\Program Files\\Microsoft',
-      'C:\\Program Files\\Amazon Corretto',
-      path.join(process.env.USERPROFILE || os.homedir(), '.jdks'),
-      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs'),
+  if (platform === 'win32') {
+    const programFiles = env.ProgramFiles?.trim() || 'C:\\Program Files';
+    const vendorRoots = [
+      pathApi.join(programFiles, 'Eclipse Adoptium'),
+      pathApi.join(programFiles, 'Java'),
+      pathApi.join(programFiles, 'Microsoft'),
+      pathApi.join(programFiles, 'Amazon Corretto'),
+      pathApi.join(programFiles, 'Zulu'),
+      pathApi.join(programFiles, 'BellSoft'),
     ];
-    for (const root of searchRoots) {
-      if (!existsSync(root)) continue;
+    for (const root of vendorRoots) {
+      if (!existsCheck(root)) continue;
       try {
-        const dirs = readdirSync(root, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory() && /jdk[-_ ]?(21|22|23|24|25)|temurin[-_ ]?21|corretto[-_ ]?21|jre[-_ ]?21/iu.test(entry.name))
-          .map((entry) => path.join(root, entry.name))
+        const dirs = readdirCheck(root, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => pathApi.join(root, entry.name))
           .sort((a, b) => b.localeCompare(a));
         for (const dir of dirs) {
-          const candidate = path.join(dir, 'bin', exeName);
-          if (existsSync(candidate)) {
-            return candidate;
-          }
+          addCandidate(pathApi.join(dir, 'bin', exeName));
         }
       } catch {
-        // Ignore unreadable search root.
+        // Ignore unreadable standard system Java directory.
       }
     }
-  } else if (process.platform === 'darwin') {
+  } else if (platform === 'darwin') {
     const jvmRoot = '/Library/Java/JavaVirtualMachines';
-    if (existsSync(jvmRoot)) {
+    if (existsCheck(jvmRoot)) {
       try {
-        const dirs = readdirSync(jvmRoot, { withFileTypes: true })
+        const dirs = readdirCheck(jvmRoot, { withFileTypes: true })
           .filter((entry) => entry.isDirectory())
-          .map((entry) => path.join(jvmRoot, entry.name, 'Contents', 'Home', 'bin', exeName))
+          .map((entry) => pathApi.join(jvmRoot, entry.name, 'Contents', 'Home', 'bin', exeName))
           .sort((a, b) => b.localeCompare(a));
         for (const candidate of dirs) {
-          if (existsSync(candidate)) {
-            return candidate;
-          }
+          addCandidate(candidate);
         }
       } catch {
         // Ignore unreadable JVM directory.
       }
     }
-    for (const candidate of ['/opt/homebrew/opt/openjdk@21/bin/java', '/usr/local/opt/openjdk@21/bin/java']) {
-      if (existsSync(candidate)) {
-        return candidate;
-      }
+    for (const candidate of [
+      '/opt/homebrew/opt/openjdk@21/bin/java',
+      '/opt/homebrew/opt/openjdk/bin/java',
+      '/usr/local/opt/openjdk@21/bin/java',
+      '/usr/local/opt/openjdk/bin/java',
+    ]) {
+      addCandidate(candidate);
     }
   } else {
+    for (const jvmRoot of ['/usr/lib/jvm', '/usr/lib64/jvm']) {
+      if (!existsCheck(jvmRoot)) continue;
+      try {
+        const dirs = readdirCheck(jvmRoot, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => pathApi.join(jvmRoot, entry.name, 'bin', exeName))
+          .sort((a, b) => b.localeCompare(a));
+        for (const candidate of dirs) {
+          addCandidate(candidate);
+        }
+      } catch {
+        // Ignore unreadable JVM directory.
+      }
+    }
     for (const candidate of [
       '/usr/lib/jvm/java-21-openjdk-amd64/bin/java',
       '/usr/lib/jvm/java-21-openjdk/bin/java',
       '/usr/lib/jvm/temurin-21-jdk/bin/java',
     ]) {
-      if (existsSync(candidate)) {
-        return candidate;
-      }
+      addCandidate(candidate);
     }
   }
 
-  const fromPath = findInPathEnv(exeName);
-  if (fromPath) {
-    return fromPath;
+  return candidates;
+}
+
+export function resolveJavaBinaryPath(options: ResolveJavaBinaryOptions = {}): string {
+  const existsCheck = options.existsSyncImpl ?? existsSync;
+  const probeVersion = options.probeVersionImpl ?? probeJavaMajorVersion;
+  const candidates = collectStandardJavaCandidates(options);
+
+  let incompatible: { readonly path: string; readonly major: number } | null = null;
+  for (const candidate of candidates) {
+    if (!existsCheck(candidate)) {
+      continue;
+    }
+    const major = probeVersion(candidate);
+    if (major !== null && major >= KOMGA_MIN_JAVA_MAJOR) {
+      return candidate;
+    }
+    if (major !== null && !incompatible) {
+      incompatible = { path: candidate, major };
+    }
   }
 
-  throw new Error(
-    'Unable to locate Java 21 runtime (java). Set JAVA_HOME or install JDK 21 (e.g. D:\\tools\\jdk-21.0.12.1+1).',
+  if (incompatible) {
+    throw new KomgaJavaRuntimeError(
+      `Java 21 or newer is required to run Komga (found Java ${incompatible.major}). Install Eclipse Temurin / OpenJDK 21 (JRE or JDK) from https://adoptium.net/, ensure Java 21 is available in JAVA_HOME or PATH (or set KOMGA_JAVA_BIN), and reopen Komga.`,
+      {
+        detectedMajorVersion: incompatible.major,
+        detectedPath: incompatible.path,
+      },
+    );
+  }
+
+  throw new KomgaJavaRuntimeError(
+    'Java 21 or newer is required to run Komga, but no compatible Java runtime was found. Install Eclipse Temurin / OpenJDK 21 (JRE or JDK) from https://adoptium.net/, ensure Java 21 is available in JAVA_HOME or PATH (or set KOMGA_JAVA_BIN), and reopen Komga.',
   );
 }
 

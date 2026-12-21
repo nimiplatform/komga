@@ -15,7 +15,7 @@
 ## 配置与登录
 
 - **本地 Komga 初始化**：首次启动时按界面指引创建本地管理员账号（仅保存在本地 `komga-data/database.sqlite`），随后即可添加本地漫画与电子书文件夹。
-- **Java 21 运行环境**：内嵌原版 Komga Spring Boot JAR 依赖本机 Java 21 运行环境（自动检测 `JAVA_HOME`、常见 JDK 21 目录或 `PATH`）。
+- **Java 21 运行环境**：内嵌原版 Komga Spring Boot JAR 需要本机 Java 21（或更高版本）运行环境，自动检测 `KOMGA_JAVA_BIN`、`JAVA_HOME`、系统 `PATH` 或系统标准 Java 安装目录；若未检测到 Java 21，窗口会显示安装指引（例如安装 Eclipse Temurin 21 后重新打开应用）。
 - **Nimi PC 连接**：无需登录 Nimi 即可运行 Komga、扫描书库、编辑元数据或阅读书籍。仅在你主动调用 **Reading Companion**（`companion` 文本槽位）或授权跨应用集成调用时才按需连接 Nimi PC；模型选择在 Nimi Center 管理，跨应用权限在 Nimi Home Integrations 管理。
 
 ## 数据与存储

@@ -444,12 +444,74 @@ export function mountKomgaOverlayApp(
   };
   iframe.addEventListener('load', handleIframeLoad);
 
+  const renderFatalBootError = (message: string, errorCode?: string): void => {
+    if (bootPollTimer) {
+      clearTimeout(bootPollTimer);
+      bootPollTimer = null;
+    }
+    bootOverlay.replaceChildren();
+    bootOverlay.classList.remove('is-hidden');
+    triggerBtn.classList.add('is-hidden');
+
+    const card = document.createElement('div');
+    card.className = 'komga-boot-error-card';
+    card.dataset.testid = 'komga-boot-error';
+    card.setAttribute('role', 'alert');
+
+    const heading = document.createElement('h1');
+    heading.className = 'komga-boot-error-title';
+    heading.textContent = errorCode === 'JAVA_21_REQUIRED'
+      ? 'Java 21 Runtime Required'
+      : 'Komga Server Could Not Start';
+
+    const detail = document.createElement('p');
+    detail.className = 'komga-boot-error-message';
+    detail.textContent = message;
+
+    card.append(heading, detail);
+
+    if (errorCode === 'JAVA_21_REQUIRED') {
+      const steps = document.createElement('ol');
+      steps.className = 'komga-boot-error-steps';
+      for (const stepText of [
+        'Install Java 21 (LTS) — such as Eclipse Temurin 21 (JRE or JDK).',
+        'Ensure Java 21 is available via JAVA_HOME or your system PATH (or set KOMGA_JAVA_BIN).',
+        'Close and reopen Komga to start your local library server.',
+      ]) {
+        const li = document.createElement('li');
+        li.textContent = stepText;
+        steps.appendChild(li);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'komga-boot-error-actions';
+      const downloadLink = document.createElement('a');
+      downloadLink.className = 'komga-btn komga-btn-primary komga-boot-error-link';
+      downloadLink.href = 'https://adoptium.net/temurin/releases/?version=21';
+      downloadLink.target = '_blank';
+      downloadLink.rel = 'noopener noreferrer';
+      downloadLink.textContent = 'Download Eclipse Temurin 21';
+      actions.appendChild(downloadLink);
+
+      card.append(steps, actions);
+    }
+
+    bootOverlay.appendChild(card);
+  };
+
   const bootEmbeddedServer = async (attempt = 0): Promise<void> => {
     if (options.skipIframeBoot || destroyed) return;
     try {
       const info = await fetchKomgaRuntimeInfo(fetchImpl);
       if (info.ok && typeof info.appUrl === 'string' && info.appUrl) {
         iframe.src = info.appUrl;
+        return;
+      }
+      if (info.fatal || info.errorCode === 'JAVA_21_REQUIRED') {
+        renderFatalBootError(
+          info.error || 'The embedded Komga server could not start.',
+          info.errorCode,
+        );
         return;
       }
       if (info.error) {

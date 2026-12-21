@@ -15,7 +15,7 @@ Local-first comic, manga, graphic novel, and eBook media server running the real
 ## Setup and sign-in
 
 - **Local Komga Server Setup**: On first launch, Komga prompts you to create a local administrator account (stored strictly inside your local `komga-data/database.sqlite`), then lets you add local comic/manga/eBook folders as libraries.
-- **Java 21 Runtime**: The embedded upstream Komga Boot JAR runs on a local Java 21 runtime (`JAVA_HOME`, standard JDK 21 installations, or `PATH`).
+- **Java 21 Runtime**: The embedded upstream Komga Boot JAR requires a local Java 21 (or newer) runtime. Komga discovers Java 21+ automatically from `KOMGA_JAVA_BIN`, `JAVA_HOME`, your system `PATH`, or standard OS Java installation directories. If Java 21+ is not installed, Komga shows setup guidance to install a Java 21 runtime (such as Eclipse Temurin 21) and reopen the app.
 - **Nimi PC Connection**: No Nimi sign-in is required to run Komga, scan libraries, edit metadata, or read books. Connecting to Nimi PC is requested only on demand when you invoke the **Reading Companion** (`companion` text slot) or approve cross-app integration calls. Model selection is managed in Nimi Center, and cross-app integration permissions are managed in Nimi Home Integrations.
 
 ## Data and storage

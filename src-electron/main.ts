@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, net, protocol, session, shell, webContents } from 'electron';
 import { configureNimiElectronAppHostProfile } from '@nimiplatform/kit/shell/electron/host-profile';
-import { isNimiKomgaApiPath, KomgaBackend } from './backend.js';
+import { isNimiKomgaApiPath, KomgaBackend, KomgaJavaRuntimeError } from './backend.js';
 import { KomgaLibraryCompanion } from './library-companion.js';
 
 declare const __NIMI_ELECTRON_PRODUCTION__: boolean;
@@ -255,9 +255,16 @@ async function handleNimiKomgaApi(pathname: string, request: Request): Promise<R
 
     return jsonApiResponse({ ok: false, error: 'Unknown Komga host API endpoint.' }, 404);
   } catch (error) {
+    const errorCode = error instanceof KomgaJavaRuntimeError ? error.code : undefined;
+    const isFatalBootError = error instanceof KomgaJavaRuntimeError || pathname === '/api/nimi-komga/runtime-info';
     return jsonApiResponse(
-      { ok: false, error: error instanceof Error ? error.message : 'Komga host API request failed.' },
-      400,
+      {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Komga host API request failed.',
+        ...(errorCode ? { errorCode } : {}),
+        ...(isFatalBootError ? { fatal: true } : {}),
+      },
+      isFatalBootError ? 503 : 400,
     );
   }
 }
