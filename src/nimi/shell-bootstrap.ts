@@ -7,6 +7,19 @@ export interface NimiScopeChangeDetail {
   readonly reason?: string;
 }
 
+export interface NimiShellSnapshotView {
+  readonly viewKey: string;
+}
+
+export interface NimiShellSnapshotLike {
+  readonly revoked?: boolean;
+  readonly view?: NimiShellSnapshotView | null;
+}
+
+export interface KomgaShellLifecycleTarget extends EventTarget {
+  readonly snapshot?: NimiShellSnapshotLike | null;
+}
+
 export interface KomgaScopeLifecycleHandlers {
   readonly onConnected?: (detail: NimiScopeChangeDetail) => void;
   readonly onTransientDisconnect?: (detail: NimiScopeChangeDetail) => void;
@@ -41,41 +54,88 @@ export function initNimiShellForNativeRenderer(): void {
 }
 
 /**
- * Attaches passive lifecycle handling to `<nimi-shell>`.
- * Transient `scope: null` cancels in-flight AI streams without wiping user drafts;
- * only explicit revocation/sign-out clears transient AI output.
+ * Attaches passive App Shell 0.28.0 lifecycle handling to `<nimi-shell>`.
+ * - Late mount checks `snapshot.revoked` immediately and initializes `lastViewKey`
+ *   from `snapshot.view?.viewKey ?? null` (never treating `view === null` as revocation).
+ * - Same-view transient disconnect (`retained: true`, unchanged `viewKey`) cancels in-flight
+ *   AI streams without wiping user drafts.
+ * - Explicit revocation, sign-out, `session-changed`, or `viewKey` switch immediately aborts
+ *   active work and clears account-scoped AI output while preserving local Komga state.
  */
 export function attachKomgaScopeLifecycle(
-  shellElement: EventTarget | null,
+  shellElement: KomgaShellLifecycleTarget | null,
   handlers: KomgaScopeLifecycleHandlers,
 ): () => void {
   if (!shellElement) {
     return () => undefined;
   }
 
+  const readSnapshotViewKey = (): string | null =>
+    shellElement.snapshot?.view?.viewKey ?? null;
+
+  let lastViewKey: string | null = null;
+
+  if (shellElement.snapshot?.revoked === true) {
+    handlers.onAccountRevoked?.({
+      scope: null,
+      viewKey: null,
+      retained: false,
+      reason: 'revoked',
+    });
+  } else {
+    lastViewKey = readSnapshotViewKey();
+  }
+
   const handleScopeChange = (event: Event): void => {
     const detail = (event as CustomEvent<NimiScopeChangeDetail>).detail;
     if (!detail) return;
 
+    const previousViewKey = lastViewKey;
+    const nextViewKey = detail.viewKey !== undefined
+      ? detail.viewKey
+      : readSnapshotViewKey();
+    const viewSwitched = previousViewKey !== null
+      && nextViewKey !== null
+      && nextViewKey !== previousViewKey;
+
     if (detail.scope) {
+      lastViewKey = nextViewKey;
+      if (viewSwitched) {
+        handlers.onAccountRevoked?.(detail);
+      }
       handlers.onConnected?.(detail);
       return;
     }
 
-    const isGenuineRevocation = detail.retained === false
-      && (detail.reason === 'signed-out' || detail.reason === 'revoked');
+    const isAccountBoundary =
+      shellElement.snapshot?.revoked === true
+      || detail.reason === 'signed-out'
+      || detail.reason === 'revoked'
+      || detail.reason === 'session-changed'
+      || viewSwitched;
 
-    if (isGenuineRevocation) {
+    if (isAccountBoundary) {
+      lastViewKey =
+        shellElement.snapshot?.revoked === true
+        || detail.reason === 'revoked'
+        || detail.reason === 'signed-out'
+          ? null
+          : nextViewKey;
       handlers.onAccountRevoked?.(detail);
       return;
     }
 
+    if (nextViewKey !== null) {
+      lastViewKey = nextViewKey;
+    }
     handlers.onTransientDisconnect?.(detail);
   };
 
   const handleRevoked = (): void => {
+    lastViewKey = null;
     handlers.onAccountRevoked?.({
       scope: null,
+      viewKey: null,
       retained: false,
       reason: 'revoked',
     });

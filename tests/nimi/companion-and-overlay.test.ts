@@ -5,6 +5,10 @@ import {
   COMPANION_SLOT_ID,
 } from '../../src/nimi/companion.js';
 import type { KomgaSeriesView } from '../../src/nimi/komga-api.js';
+import {
+  attachKomgaScopeLifecycle,
+  type KomgaShellLifecycleTarget,
+} from '../../src/nimi/shell-bootstrap.js';
 import { mountKomgaOverlayApp } from '../../src/overlay/app.js';
 
 function makeSampleSeries(): KomgaSeriesView {
@@ -286,6 +290,261 @@ describe('Komga Reading Companion & floating overlay', () => {
     // Polling stopped immediately after fatal JAVA_21_REQUIRED response (no endless loop / hang).
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    controller.destroy();
+  });
+
+  it('enforces App Shell 0.28.0 lifecycle: late-mount revocation, direct connected account switch, session-changed, and same-view transient disconnect', () => {
+    // 1. Late mount when snapshot.revoked is already true invokes onAccountRevoked immediately.
+    const revokedShell = Object.assign(new EventTarget(), {
+      snapshot: { revoked: true, view: null },
+    }) as KomgaShellLifecycleTarget;
+    const lateRevokedCalls: string[] = [];
+    const detachRevoked = attachKomgaScopeLifecycle(revokedShell, {
+      onAccountRevoked: (detail) => lateRevokedCalls.push(detail.reason ?? 'revoked'),
+    });
+    expect(lateRevokedCalls).toEqual(['revoked']);
+    detachRevoked();
+
+    // 2. snapshot.view === null with revoked: false is guest/signed-out state, NEVER revocation.
+    const guestShell = Object.assign(new EventTarget(), {
+      snapshot: { revoked: false, view: null },
+    }) as KomgaShellLifecycleTarget;
+    const guestEvents: string[] = [];
+    const detachGuest = attachKomgaScopeLifecycle(guestShell, {
+      onConnected: () => guestEvents.push('connected'),
+      onTransientDisconnect: () => guestEvents.push('transient'),
+      onAccountRevoked: () => guestEvents.push('revoked'),
+    });
+    expect(guestEvents).toEqual([]);
+
+    // First-time connect from null -> view-a must NOT trigger revocation.
+    guestShell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: { signal: new AbortController().signal, viewKey: 'ignored-scope-key' },
+        viewKey: 'view-a',
+        retained: false,
+        reason: 'connected',
+      },
+    }));
+    expect(guestEvents).toEqual(['connected']);
+
+    // Same-view transient disconnect preserves view identity and does NOT revoke.
+    guestShell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: null,
+        viewKey: 'view-a',
+        retained: true,
+        reason: 'transient-disconnect',
+      },
+    }));
+    expect(guestEvents).toEqual(['connected', 'transient']);
+
+    // Reconnect on same view-a does NOT trigger revocation.
+    guestShell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: { signal: new AbortController().signal, viewKey: 'ignored-different-scope-key' },
+        viewKey: 'view-a',
+        retained: true,
+        reason: 'connected',
+      },
+    }));
+    expect(guestEvents).toEqual(['connected', 'transient', 'connected']);
+
+    // Direct connected scope switch view-a -> view-b triggers revocation BEFORE connected.
+    guestShell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: { signal: new AbortController().signal },
+        viewKey: 'view-b',
+        retained: false,
+        reason: 'connected',
+      },
+    }));
+    expect(guestEvents).toEqual(['connected', 'transient', 'connected', 'revoked', 'connected']);
+
+    // session-changed triggers revocation immediately.
+    guestShell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: null,
+        viewKey: null,
+        retained: false,
+        reason: 'session-changed',
+      },
+    }));
+    expect(guestEvents).toEqual(['connected', 'transient', 'connected', 'revoked', 'connected', 'revoked']);
+    detachGuest();
+
+    // 3. Late mount initialized with snapshot.view.viewKey = 'view-1' detects direct switch to 'view-2'.
+    const lateConnectedShell = Object.assign(new EventTarget(), {
+      snapshot: { revoked: false, view: { viewKey: 'view-1' } },
+    }) as KomgaShellLifecycleTarget;
+    const switchEvents: string[] = [];
+    const detachLate = attachKomgaScopeLifecycle(lateConnectedShell, {
+      onAccountRevoked: (detail) => switchEvents.push(`revoked:${detail.viewKey ?? ''}`),
+      onConnected: (detail) => switchEvents.push(`connected:${detail.viewKey ?? ''}`),
+    });
+    expect(switchEvents).toEqual([]);
+    lateConnectedShell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: { signal: new AbortController().signal },
+        viewKey: 'view-2',
+        retained: false,
+        reason: 'connected',
+      },
+    }));
+    expect(switchEvents).toEqual(['revoked:view-2', 'connected:view-2']);
+    detachLate();
+  });
+
+  it('aborts in-flight stream and clears stale AI output on account switch and session-changed while preserving drafts on transient disconnect and keeping local library state', async () => {
+    const mount = document.createElement('div');
+    mount.id = 'app';
+    const shell = document.createElement('nimi-shell');
+    shell.setAttribute('app-id', 'io.github.nimiplatform.komga');
+    let currentSnapshot: { revoked: boolean; view: { viewKey: string } | null } = {
+      revoked: false,
+      view: { viewKey: 'view-account-a' },
+    };
+    Object.defineProperty(shell, 'snapshot', {
+      configurable: true,
+      get: () => currentSnapshot,
+    });
+    document.body.append(mount, shell);
+
+    const sampleSeries = makeSampleSeries();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/nimi-komga/library-snapshot')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            claimed: true,
+            dataDir: '/tmp/komga-data',
+            libraries: [{ id: 'lib-manga', name: 'Manga Shelf', root: '/comics', lastModifiedDate: null }],
+            series: [sampleSeries],
+            collections: [],
+            readLists: [],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    let streamCancelCount = 0;
+    let releaseStreamWait: (() => void) | null = null;
+    const requireRuntimeMock = vi.fn(async () => ({
+      ok: true as const,
+      scope: {
+        signal: new AbortController().signal,
+        client: {
+          ai: {
+            text: {
+              streamTurn: async () => ({
+                cancel: async () => {
+                  streamCancelCount += 1;
+                  releaseStreamWait?.();
+                },
+                async *[Symbol.asyncIterator]() {
+                  yield { type: 'delta' as const, text: 'Account A private recap snippet' };
+                  await new Promise<void>((resolve) => {
+                    releaseStreamWait = resolve;
+                  });
+                  yield { type: 'delta' as const, text: ' SHOULD_NOT_APPEAR' };
+                  yield { type: 'completed' as const };
+                },
+              }),
+            },
+          },
+        },
+      },
+    }));
+
+    const controller = mountKomgaOverlayApp(mount, {
+      skipIframeBoot: true,
+      fetchImpl: fetchMock,
+      requireRuntime: requireRuntimeMock as unknown as NonNullable<Parameters<typeof mountKomgaOverlayApp>[1]>['requireRuntime'],
+    });
+
+    controller.openDrawer();
+    await vi.waitFor(() => {
+      const select = mount.querySelector<HTMLSelectElement>('[data-testid="nimi-komga-series-select"]');
+      expect(select?.value).toBe('series-moonlight');
+    });
+
+    const promptEl = mount.querySelector<HTMLTextAreaElement>('[data-testid="nimi-komga-prompt"]')!;
+    promptEl.value = 'Focus on Platform Zero details';
+
+    const runBtn = mount.querySelector<HTMLButtonElement>('[data-testid="nimi-komga-run-btn"]')!;
+    runBtn.click();
+
+    await vi.waitFor(() => {
+      expect(controller.getOutputText()).toContain('Account A private recap snippet');
+    });
+
+    // Transient disconnect on same view-account-a aborts in-flight stream WITHOUT wiping draft prompt or output.
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: null,
+        viewKey: 'view-account-a',
+        retained: true,
+        reason: 'transient-disconnect',
+      },
+    }));
+
+    await vi.waitFor(() => {
+      expect(streamCancelCount).toBe(1);
+      expect(runBtn.disabled).toBe(false);
+    });
+    expect(promptEl.value).toBe('Focus on Platform Zero details');
+    expect(controller.getOutputText()).toContain('Account A private recap snippet');
+
+    // Start another stream for Account A, then switch directly to connected view-account-b.
+    releaseStreamWait = null;
+    runBtn.click();
+    await vi.waitFor(() => {
+      expect(controller.getOutputText()).toContain('Account A private recap snippet');
+    });
+
+    currentSnapshot = { revoked: false, view: { viewKey: 'view-account-b' } };
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: { signal: new AbortController().signal },
+        viewKey: 'view-account-b',
+        retained: false,
+        reason: 'connected',
+      },
+    }));
+
+    await vi.waitFor(() => {
+      expect(streamCancelCount).toBe(2);
+      expect(runBtn.disabled).toBe(false);
+    });
+    // Account A output must stay wiped even after aborted stream resolves, while local Komga series remains intact.
+    expect(controller.getOutputText()).toBe('');
+    expect(mount.querySelector<HTMLSelectElement>('[data-testid="nimi-komga-series-select"]')?.value).toBe('series-moonlight');
+
+    // session-changed also clears AI output while preserving Komga's local library state.
+    releaseStreamWait = null;
+    runBtn.click();
+    await vi.waitFor(() => {
+      expect(controller.getOutputText()).toContain('Account A private recap snippet');
+    });
+    currentSnapshot = { revoked: false, view: null };
+    shell.dispatchEvent(new CustomEvent('nimi:scope-change', {
+      detail: {
+        scope: null,
+        viewKey: null,
+        retained: false,
+        reason: 'session-changed',
+      },
+    }));
+    await vi.waitFor(() => {
+      expect(streamCancelCount).toBe(3);
+      expect(runBtn.disabled).toBe(false);
+    });
+    expect(controller.getOutputText()).toBe('');
+    expect(mount.querySelector<HTMLSelectElement>('[data-testid="nimi-komga-series-select"]')?.value).toBe('series-moonlight');
 
     controller.destroy();
   });

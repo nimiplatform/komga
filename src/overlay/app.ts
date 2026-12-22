@@ -11,7 +11,10 @@ import {
   runCompanionStream,
   type CompanionTaskMode,
 } from '../nimi/companion.js';
-import { attachKomgaScopeLifecycle } from '../nimi/shell-bootstrap.js';
+import {
+  attachKomgaScopeLifecycle,
+  type KomgaShellLifecycleTarget,
+} from '../nimi/shell-bootstrap.js';
 
 const SPARK_ICON_SVG = `<svg class="komga-ai-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
@@ -303,6 +306,7 @@ export function mountKomgaOverlayApp(
   let selectedSeriesId = '';
   let outputText = '';
   let activeAbort: AbortController | null = null;
+  let accountEpoch = 0;
   let bootPollTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
@@ -547,6 +551,7 @@ export function mountKomgaOverlayApp(
     }
 
     const controller = new AbortController();
+    const runEpoch = accountEpoch;
     activeAbort = controller;
     setRunning(true);
     setStatus('');
@@ -564,10 +569,15 @@ export function mountKomgaOverlayApp(
         signal: controller.signal,
         requireRuntime: options.requireRuntime,
         onDelta: (acc) => {
+          if (runEpoch !== accountEpoch || destroyed) return;
           outputText = acc;
           renderOutput();
         },
       });
+
+      if (runEpoch !== accountEpoch || destroyed) {
+        return;
+      }
 
       if (result.status === 'connection-required') {
         setStatus('Connect and choose a text model in Nimi Center to run the Reading Companion.', 'neutral');
@@ -591,8 +601,8 @@ export function mountKomgaOverlayApp(
     } finally {
       if (activeAbort === controller) {
         activeAbort = null;
+        setRunning(false);
       }
-      setRunning(false);
     }
   };
 
@@ -650,12 +660,13 @@ export function mountKomgaOverlayApp(
   };
   window.addEventListener('keydown', handleKeyDown);
 
-  const shellEl = document.querySelector('nimi-shell');
+  const shellEl = document.querySelector('nimi-shell') as KomgaShellLifecycleTarget | null;
   const detachScopeLifecycle = attachKomgaScopeLifecycle(shellEl, {
     onTransientDisconnect: () => {
       activeAbort?.abort();
     },
     onAccountRevoked: () => {
+      accountEpoch += 1;
       activeAbort?.abort();
       outputText = '';
       setStatus('');
