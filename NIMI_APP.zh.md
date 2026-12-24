@@ -32,4 +32,4 @@
 - 启动内嵌 Komga Spring Boot 服务需要本机具备 Java 21 运行环境。
 - 服务仅绑定 `127.0.0.1` 临时端口，面向本机桌面阅读而非局域网/公网 OPDS 发布。
 - AI 生成的前情回顾、阅读顺序与元数据标签建议均为辅助草稿，请在写入 Komga 元数据前自行核对。
-- 基于 MIT 协议的 [Komga](https://github.com/gotson/komga) 项目（Gauthier Roebroeck 及贡献者）适配。Nimi 适配问题请反馈至 [nimiplatform/komga](https://github.com/nimiplatform/komga/issues)。
+- 基于 MIT 协议的 [Komga](https://github.com/gotson/komga) 项目（Gauthier Roebroeck 及贡献者）适配。Nimi 适配问题请反馈至 [Nimi 问题反馈](https://github.com/nimiplatform/nimi/issues)。

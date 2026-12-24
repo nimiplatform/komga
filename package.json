@@ -12,7 +12,7 @@
   "author": "Gauthier Roebroeck and Komga contributors; Nimi adaptation contributors",
   "homepage": "https://github.com/nimiplatform/komga",
   "bugs": {
-    "url": "https://github.com/nimiplatform/komga/issues"
+    "url": "https://github.com/nimiplatform/nimi/issues"
   },
   "packageManager": "pnpm@10.34.9",
   "engines": {

@@ -32,4 +32,4 @@ Local-first comic, manga, graphic novel, and eBook media server running the real
 - Komga requires a local Java 21 runtime on your machine to start the embedded Spring Boot server.
 - Because the server binds to `127.0.0.1` on an ephemeral local port, it is intended for local desktop use rather than remote LAN/WAN OPDS hosting.
 - AI-generated recaps, reading-order guides, and metadata/tag suggestions are assistive drafts—review details before updating your Komga library metadata.
-- Built on the MIT-licensed [Komga](https://github.com/gotson/komga) project by Gauthier Roebroeck and contributors. Report Nimi adaptation issues at [nimiplatform/komga](https://github.com/nimiplatform/komga/issues).
+- Built on the MIT-licensed [Komga](https://github.com/gotson/komga) project by Gauthier Roebroeck and contributors. Report Nimi adaptation issues on the [Nimi issue tracker](https://github.com/nimiplatform/nimi/issues).
